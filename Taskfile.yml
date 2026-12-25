@@ -1,0 +1,50 @@
+version: '3'
+
+tasks:
+  dev:
+    desc: Run keeptabs in development mode
+    cmds:
+      - cargo run --target-dir target -- run
+
+  check:
+    desc: Check formatting and compilation, then lint with Clippy
+    cmds:
+      - cargo fmt --check
+      - cargo check --target-dir target --all-targets
+      - cargo clippy --target-dir target --all-targets -- -D warnings
+
+  test:
+    desc: Run the test suite
+    cmds:
+      - cargo test --target-dir target
+
+  build:
+    desc: Build the release binary
+    cmds:
+      - cargo build --target-dir target --release --bin keeptabs
+
+  build:clean:
+    desc: Remove the local target directory and rebuild
+    cmds:
+      - cargo clean --target-dir target
+      - task: build
+
+  install:
+    desc: Build and link keeptabs into ~/.local/bin
+    cmds:
+      - task: build
+      - mkdir -p "$HOME/.local/bin"
+      - |
+        link="$HOME/.local/bin/keeptabs"
+        if [ -d "$link" ] && [ ! -L "$link" ]; then
+          printf 'Cannot install keeptabs: %s is a directory\n' "$link" >&2
+          exit 1
+        fi
+        ln -sfn "$PWD/target/release/keeptabs" "$link"
+
+  logs:
+    desc: Follow .tabs/stdout.log
+    cmds:
+      - mkdir -p .tabs
+      - ': >> .tabs/stdout.log'
+      - tail -F .tabs/stdout.log

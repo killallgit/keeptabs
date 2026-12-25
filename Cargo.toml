@@ -1,0 +1,16 @@
+[package]
+name = "keeptabs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+dotenvy = "0.15"
+tempfile = "3.27.0"
+time = { version = "0.3.55", features = ["formatting", "macros"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["time"] }
+
+[lints.rust]
+unsafe_code = "forbid"
