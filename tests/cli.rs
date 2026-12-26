@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 #[test]
 fn run_prints_and_replaces_the_previous_log() {
     let dir = tempfile::tempdir().unwrap();
-    let log_path = dir.path().join(".tabs/stdout.log");
+    let log_path = dir.path().join(".config/keeptabs/stdout.log");
     for _ in 0..2 {
         let output = cli(dir.path()).arg("run").output().unwrap();
         assert!(output.status.success(), "{:?}", output);
@@ -33,7 +33,7 @@ fn run_rejects_invalid_dotenv_without_echoing_its_contents() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains(".env has an invalid line"));
     assert!(!stderr.contains("TEST_SECRET"));
-    assert!(!dir.path().join(".tabs").exists());
+    assert!(!dir.path().join(".config/keeptabs").exists());
 }
 
 #[test]
@@ -61,14 +61,14 @@ fn capture_keeps_only_the_first_full_payload_per_session() {
         let session_id = payload["session_id"].as_str().unwrap();
         let record = fs::read_to_string(
             dir.path()
-                .join(format!(".tabs/captures/{session_id}.jsonl")),
+                .join(format!(".config/keeptabs/captures/{session_id}.jsonl")),
         )
         .unwrap();
         assert!(record.ends_with('\n'));
         assert_eq!(record.lines().count(), 1);
         assert_eq!(serde_json::from_str::<Value>(&record).unwrap(), payload);
     }
-    assert!(!dir.path().join(".tabs/stdout.log").exists());
+    assert!(!dir.path().join(".config/keeptabs/stdout.log").exists());
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn capture_rejects_invalid_input_without_recording_or_echoing_it() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         assert!(!String::from_utf8_lossy(&output.stderr).contains("PRIVATE_PROMPT"));
-        assert!(!dir.path().join(".tabs").exists());
+        assert!(!dir.path().join(".config/keeptabs").exists());
     }
 }
 
@@ -97,7 +97,7 @@ fn summarize_loads_the_selected_capture_and_requires_an_on_disk_prompt() {
         "prompt": "Private prompt"
     });
     assert!(capture(dir.path(), &payload.to_string()).status.success());
-    let log_path = dir.path().join(".tabs/stdout.log");
+    let log_path = dir.path().join(".config/keeptabs/stdout.log");
     fs::write(&log_path, "existing log\n").unwrap();
 
     let project = tempfile::tempdir().unwrap();
@@ -118,7 +118,7 @@ fn summarize_loads_the_selected_capture_and_requires_an_on_disk_prompt() {
     };
 
     assert_error(run("../escape"), "expected a valid session_id");
-    assert_error(run("missing"), ".tabs/captures/missing.jsonl");
+    assert_error(run("missing"), ".config/keeptabs/captures/missing.jsonl");
     assert_error(run("recorded-session"), "config/prompts/summarize.txt");
     let prompts = project.path().join("config/prompts");
     fs::create_dir_all(&prompts).unwrap();
@@ -133,39 +133,29 @@ fn summarize_loads_the_selected_capture_and_requires_an_on_disk_prompt() {
 }
 
 #[test]
-fn capture_uses_xdg_then_home_independently_of_the_project() {
+fn capture_uses_one_home_directory_regardless_of_cwd_or_old_overrides() {
     let project = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let xdg = home.path().join("xdg");
-    let invoke = |cwd: &Path, xdg: Option<&Path>, session: &str, text: &str| {
-        let mut command = cli(cwd);
+    let override_dir = home.path().join("override");
+    for (cwd, text) in [(project.path(), "first"), (other.path(), "second")] {
+        let mut command = cli(home.path());
         command
-            .env_remove("KEEPTABS_CONFIG_DIR")
-            .env("HOME", home.path())
-            .env("USERPROFILE", home.path());
-        if let Some(xdg) = xdg {
-            command.env("XDG_CONFIG_HOME", xdg);
-        } else {
-            command.env_remove("XDG_CONFIG_HOME");
-        }
-        let input = json!({"session_id": session, "prompt": text, "host": "pi", "event": "input"});
+            .current_dir(cwd)
+            .env("KEEPTABS_CONFIG_DIR", &override_dir)
+            .env("XDG_CONFIG_HOME", &xdg);
+        let input = json!({"session_id": "shared", "prompt": text, "host": "pi", "event": "input"});
         let output = capture_with(command, &input.to_string());
         assert!(output.status.success(), "{output:?}");
-    };
-    invoke(project.path(), Some(&xdg), "shared", "first");
-    invoke(other.path(), Some(&xdg), "shared", "second");
-    let shared = fs::read(xdg.join(".tabs/captures/shared.jsonl")).unwrap();
+    }
+    let shared = fs::read(home.path().join(".config/keeptabs/captures/shared.jsonl")).unwrap();
     assert_eq!(
         serde_json::from_slice::<Value>(&shared).unwrap()["prompt"],
         "first"
     );
-    invoke(other.path(), None, "fallback", "home");
-    assert!(
-        home.path()
-            .join(".config/.tabs/captures/fallback.jsonl")
-            .is_file()
-    );
+    assert!(!override_dir.exists());
+    assert!(!xdg.exists());
     assert!(!project.path().join(".tabs").exists());
     assert!(!other.path().join(".tabs").exists());
 }
@@ -174,7 +164,10 @@ fn cli(dir: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_keeptabs"));
     command
         .current_dir(dir)
-        .env("KEEPTABS_CONFIG_DIR", dir.join(".tabs"));
+        .env("HOME", dir)
+        .env("USERPROFILE", dir)
+        .env_remove("KEEPTABS_CONFIG_DIR")
+        .env_remove("XDG_CONFIG_HOME");
     command
 }
 

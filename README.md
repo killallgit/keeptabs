@@ -26,9 +26,9 @@ Uninstall removes only the hook for the selected host and scope. It leaves hand-
 
 ### Storage location
 
-Keeptabs uses `KEEPTABS_CONFIG_DIR` if set, otherwise `$XDG_CONFIG_HOME/.tabs`, or `~/.config/.tabs` if `XDG_CONFIG_HOME` is unset or not absolute. Set the override in the environment that launches your host. Use an absolute path for hooks so it doesn't change with the host's working directory. `task dev` and `task logs` default to `.tabs/` in the Keeptabs checkout.
+Keeptabs always stores captures and logs under `~/.config/keeptabs/`. Project and global hooks both use this directory, independent of where they were installed or launched. `task dev` and `task logs` use it too.
 
-Captures contain prompt text and hook metadata. They stay local; `capture` does not call OpenRouter. Keep `.tabs/` out of version control. Existing project-local captures are left in place; copy any you want to keep using into the shared `captures/` directory without overwriting existing files.
+Captures contain prompt text and hook metadata. They stay local; `capture` does not call OpenRouter. Existing `.tabs/` data is left in place. To keep using older captures, copy them into `~/.config/keeptabs/captures/` without overwriting existing files.
 
 ## Summarize a captured prompt
 

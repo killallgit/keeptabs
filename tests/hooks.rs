@@ -65,9 +65,10 @@ fn claude_updates_only_its_managed_command_and_captures_in_the_config_dir() {
         .iter()
         .map(|arg| arg.as_str().unwrap());
     let elsewhere = tempfile::tempdir().unwrap();
-    let config_dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
     let mut hook = cli(elsewhere.path());
-    hook.env("KEEPTABS_CONFIG_DIR", config_dir.path())
+    hook.env("HOME", home.path())
+        .env("USERPROFILE", home.path())
         .env("CLAUDE_PROJECT_DIR", project.path())
         .args(args)
         .arg("--project-dir")
@@ -79,7 +80,9 @@ fn claude_updates_only_its_managed_command_and_captures_in_the_config_dir() {
         "cwd": elsewhere.path(),
     });
     assert_ok(with_stdin(hook, &payload));
-    let record = config_dir.path().join("captures/claude-session.jsonl");
+    let record = home
+        .path()
+        .join(".config/keeptabs/captures/claude-session.jsonl");
     assert_eq!(read_json(&record), payload);
     assert!(!project.path().join(".tabs").exists());
     assert!(!elsewhere.path().join(".tabs").exists());
@@ -251,7 +254,9 @@ fn pi_capture_validates_its_event_and_keeps_the_first_prompt() {
     };
     assert!(!capture(&json!({"host": "pi", "event": "session_start", "session_id": "pi-session", "prompt": "Wrong event"})).status.success());
     assert_ok(capture(&payload));
-    let record = project.path().join(".tabs/captures/pi-session.jsonl");
+    let record = project
+        .path()
+        .join(".config/keeptabs/captures/pi-session.jsonl");
     assert_eq!(read_json(&record), payload);
     payload["prompt"] = json!("Later prompt");
     assert_ok(capture(&payload));
@@ -305,7 +310,8 @@ fn cli(dir: &Path) -> Command {
     let mut command = Command::new(binary);
     command
         .current_dir(dir)
-        .env("KEEPTABS_CONFIG_DIR", dir.join(".tabs"))
+        .env("HOME", dir)
+        .env("USERPROFILE", dir)
         .env("PATH", binary.parent().unwrap());
     command
 }
