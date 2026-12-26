@@ -2,8 +2,12 @@
 reviews:
   profile: chill
   auto_review:
-    enabled: true
+    enabled: false
+    description_keyword: ""
+    auto_incremental_review: false
     drafts: false
+    labels:
+      - needs-review
   tools:
     clippy:
       enabled: true
