@@ -5,7 +5,6 @@ mod logging;
 mod run;
 mod summarize;
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
@@ -24,13 +23,7 @@ enum Command {
     /// Print and log a run marker.
     Run,
     /// Capture the first prompt hook payload per session from stdin.
-    Capture {
-        #[arg(long, value_enum, hide = true)]
-        managed_hook: Option<capture::Host>,
-        // Accepted for older installed hooks; never used to choose the capture directory.
-        #[arg(long, hide = true)]
-        project_dir: Option<PathBuf>,
-    },
+    Capture,
     /// Manage Keeptabs capture hooks for Claude Code or Pi.
     Hooks {
         #[command(subcommand)]
@@ -59,9 +52,7 @@ fn execute() -> Result<()> {
             tracing::subscriber::with_default(subscriber, run::run);
             Ok(())
         }
-        Command::Capture { managed_hook, .. } => {
-            capture::capture(std::io::stdin().lock(), managed_hook, &config::dir()?)
-        }
+        Command::Capture => capture::capture(std::io::stdin().lock(), &config::dir()?),
         Command::Hooks { action } => hooks::run(action),
         Command::Summarize { session_id } => {
             let config_dir = config::dir()?;

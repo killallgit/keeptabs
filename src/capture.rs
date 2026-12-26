@@ -3,17 +3,10 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, ensure};
-use clap::ValueEnum;
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
 const CAPTURES_DIR: &str = "captures";
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Host {
-    Claude,
-    Pi,
-}
 
 pub fn path_for_session(config_dir: &Path, session_id: &str) -> Result<PathBuf> {
     ensure!(
@@ -29,25 +22,19 @@ pub fn path_for_session(config_dir: &Path, session_id: &str) -> Result<PathBuf> 
         .join(format!("{session_id}.jsonl")))
 }
 
-pub fn capture(input: impl Read, legacy_host: Option<Host>, config_dir: &Path) -> Result<()> {
+pub fn capture(input: impl Read, config_dir: &Path) -> Result<()> {
     let payload: Value = serde_json::from_reader(input)
         .map_err(|_| anyhow!("expected a hook JSON payload on stdin"))?;
-    let host = legacy_host.unwrap_or_else(|| {
-        if payload["host"] == "pi" {
-            Host::Pi
-        } else {
-            Host::Claude
-        }
-    });
-    match host {
-        Host::Claude => ensure!(
-            payload["hook_event_name"].as_str() == Some("UserPromptSubmit"),
-            "expected a UserPromptSubmit hook event"
-        ),
-        Host::Pi => ensure!(
-            payload["host"].as_str() == Some("pi") && payload["event"].as_str() == Some("input"),
+    if payload["host"] == "pi" {
+        ensure!(
+            payload["event"] == "input",
             "expected a Pi input hook event"
-        ),
+        );
+    } else {
+        ensure!(
+            payload["hook_event_name"] == "UserPromptSubmit",
+            "expected a UserPromptSubmit hook event"
+        );
     }
     ensure!(payload["prompt"].is_string(), "expected a prompt string");
     let session_id = payload["session_id"]

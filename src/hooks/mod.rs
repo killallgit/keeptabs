@@ -4,26 +4,22 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, ensure};
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
-
-use crate::capture::Host;
 
 const COMMAND: &str = "keeptabs";
 const CLAUDE_EVENT: &str = "UserPromptSubmit";
 const CLAUDE_ARGS: [&str; 1] = ["capture"];
 const CLAUDE_STATUS: &str = "Keeptabs: capture first prompt";
-const LEGACY_CLAUDE_ARGS: [&str; 5] = [
-    "capture",
-    "--managed-hook",
-    "claude",
-    "--project-dir",
-    "${CLAUDE_PROJECT_DIR}",
-];
-const PI_EXTENSION: &str = include_str!("keeptabs-capture.ts");
-const LEGACY_PI_EXTENSION: &str = include_str!("keeptabs-capture-v0.txt");
+const PI_EXTENSION: &[u8] = include_bytes!("keeptabs-capture.ts");
 const PI_FILENAME: &str = "extensions/keeptabs-capture.ts";
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Host {
+    Claude,
+    Pi,
+}
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -148,37 +144,41 @@ fn update_claude(path: &Path, install: bool) -> Result<bool> {
         .context("UserPromptSubmit must be a JSON array")?;
 
     validate_claude_event(event)?;
-    let executable = env::current_exe().ok();
-    let owned = |hook: &Value| is_our_claude_hook(hook, executable.as_deref());
-    let changed = if install {
-        install_claude(event, owned)
+    if install {
+        if event
+            .iter()
+            .filter_map(|group| group["hooks"].as_array())
+            .flatten()
+            .any(is_our_claude_hook)
+        {
+            return Ok(false);
+        }
+        event.push(json!({"hooks": [{
+            "type": "command", "command": COMMAND, "args": CLAUDE_ARGS,
+            "async": true, "timeout": 5, "statusMessage": CLAUDE_STATUS
+        }]}));
     } else {
         let mut changed = false;
         event.retain_mut(|group| {
-            let Some(group) = group.as_object_mut() else {
-                return true;
-            };
-            let only_hooks = group.len() == 1;
-            let Some(entries) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
-                return true;
-            };
+            let only_hooks = group.as_object().is_some_and(|group| group.len() == 1);
+            let entries = group["hooks"].as_array_mut().expect("validated hook group");
             let before = entries.len();
-            entries.retain(|hook| !owned(hook));
+            entries.retain(|hook| !is_our_claude_hook(hook));
             let removed = entries.len() != before;
             changed |= removed;
             !(removed && only_hooks && entries.is_empty())
         });
-        if changed && event.is_empty() {
+        if !changed {
+            return Ok(false);
+        }
+        if event.is_empty() {
             hooks.remove(CLAUDE_EVENT);
         }
-        changed
-    };
-    if changed {
-        let mut bytes = serde_json::to_vec_pretty(settings).context("could not encode settings")?;
-        bytes.push(b'\n');
-        save(path, original.as_ref(), &bytes)?;
     }
-    Ok(changed)
+    let mut bytes = serde_json::to_vec_pretty(settings).context("could not encode settings")?;
+    bytes.push(b'\n');
+    save(path, original.as_ref(), &bytes)?;
+    Ok(true)
 }
 
 fn validate_claude_event(event: &[Value]) -> Result<()> {
@@ -209,110 +209,30 @@ fn validate_claude_event(event: &[Value]) -> Result<()> {
     Ok(())
 }
 
-fn install_claude(event: &mut Vec<Value>, owned: impl Fn(&Value) -> bool) -> bool {
-    let mut found = false;
-    let mut changed = false;
-    for group in event.iter_mut() {
-        let Some(entries) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
-            continue;
-        };
-        for hook in entries.iter_mut().filter(|hook| owned(hook)) {
-            found = true;
-            if hook["command"] != COMMAND || hook["args"] != json!(CLAUDE_ARGS) {
-                hook["command"] = json!(COMMAND);
-                hook["args"] = json!(CLAUDE_ARGS);
-                hook["statusMessage"] = json!(CLAUDE_STATUS);
-                changed = true;
-            }
-            if hook["async"] != true {
-                hook["async"] = json!(true);
-                changed = true;
-            }
-        }
-    }
-    if !found {
-        event.push(json!({"hooks": [{
-            "type": "command", "command": COMMAND, "args": CLAUDE_ARGS,
-            "async": true, "timeout": 5, "statusMessage": CLAUDE_STATUS
-        }]}));
-        changed = true;
-    }
-    changed
-}
-
-fn is_our_claude_hook(hook: &Value, executable: Option<&Path>) -> bool {
-    let Some(command) = hook["command"].as_str() else {
-        return false;
-    };
-    // Only migrate an unmarked development hook if it invokes this exact executable.
-    let same_executable = Some(Path::new(command)) == executable;
+fn is_our_claude_hook(hook: &Value) -> bool {
     hook["type"] == "command"
-        && hook["args"].as_array().is_some_and(|args| {
-            ((command == COMMAND || same_executable)
-                && hook["statusMessage"] == CLAUDE_STATUS
-                && args.iter().eq(CLAUDE_ARGS.iter()))
-                || (same_executable && args.iter().eq(LEGACY_CLAUDE_ARGS.iter()))
-        })
+        && hook["command"] == COMMAND
+        && hook["args"] == json!(CLAUDE_ARGS)
+        && hook["statusMessage"] == CLAUDE_STATUS
 }
 
 fn update_pi(path: &Path, install: bool) -> Result<bool> {
-    let original = Snapshot::read(path)?;
-    if let Some(file) = &original {
-        ensure!(
-            is_our_pi_extension(&file.bytes),
-            "Pi extension is not an unmodified Keeptabs extension; left unchanged"
-        );
-    }
-    if install {
-        if original
-            .as_ref()
-            .is_some_and(|file| file.bytes == PI_EXTENSION.as_bytes())
-        {
-            return Ok(false);
+    match (Snapshot::read(path)?, install) {
+        (None, false) => Ok(false),
+        (None, true) => {
+            save(path, None, PI_EXTENSION)?;
+            Ok(true)
         }
-        save(path, original.as_ref(), PI_EXTENSION.as_bytes())?;
-        Ok(true)
-    } else if let Some(file) = &original {
-        check_unchanged(path, file)?;
-        fs::remove_file(path).context("could not remove the Keeptabs extension")?;
-        Ok(true)
-    } else {
-        Ok(false)
+        (Some(file), _) if file.bytes != PI_EXTENSION => Err(anyhow!(
+            "Pi extension differs from the generated file; left unchanged"
+        )),
+        (Some(_), true) => Ok(false),
+        (Some(file), false) => {
+            check_unchanged(path, &file)?;
+            fs::remove_file(path).context("could not remove the Keeptabs extension")?;
+            Ok(true)
+        }
     }
-}
-
-fn is_our_pi_extension(bytes: &[u8]) -> bool {
-    if bytes == PI_EXTENSION.as_bytes() || bytes == LEGACY_PI_EXTENSION.as_bytes() {
-        return true;
-    }
-    // Recognize unmodified extensions from the development builds that embedded a path.
-    let Some((marker, template)) = LEGACY_PI_EXTENSION.split_once('\n') else {
-        return false;
-    };
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return false;
-    };
-    let Some(body) = text
-        .strip_prefix(marker)
-        .and_then(|text| text.strip_prefix("\nconst executable = "))
-    else {
-        return false;
-    };
-    let Some((quoted, body)) = body.split_once(";\n") else {
-        return false;
-    };
-    let Ok(executable) = serde_json::from_str::<String>(quoted) else {
-        return false;
-    };
-    Path::new(&executable).is_absolute()
-        && [
-            "spawn(executable, [\"capture\"],",
-            "spawn(executable, [\"capture\", \"--managed-hook\", \"pi\"],",
-        ]
-        .iter()
-        .any(|invocation| {
-            body == template.replacen("spawn(\"keeptabs\", [\"capture\"],", invocation, 1)
-        })
 }
 
 struct Snapshot {

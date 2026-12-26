@@ -16,8 +16,7 @@ fn claude_updates_only_its_managed_command_and_captures_in_the_config_dir() {
             "PreToolUse": [{"hooks": [{"type": "command", "command": "other-tool"}]}],
             "UserPromptSubmit": [{"hooks": [
                 {"type": "command", "command": "keeptabs capture"},
-                {"type": "command", "command": "/opt/custom/prompt-recorder", "args": ["capture"], "statusMessage": "Keeptabs: capture first prompt"},
-                {"type": "command", "command": "/opt/custom/prompt-recorder", "args": ["capture", "--managed-hook", "claude", "--project-dir", "${CLAUDE_PROJECT_DIR}"]}
+                {"type": "command", "command": "/opt/custom/prompt-recorder", "args": ["capture"], "statusMessage": "Keeptabs: capture first prompt"}
             ]}]
         }
     });
@@ -30,22 +29,6 @@ fn claude_updates_only_its_managed_command_and_captures_in_the_config_dir() {
     };
     assert_ok(run("install"));
     let bytes = fs::read(&config).unwrap();
-    assert_ok(run("install"));
-    assert_eq!(fs::read(&config).unwrap(), bytes);
-
-    let mut legacy = read_json(&config);
-    let old_command = &mut legacy["hooks"]["UserPromptSubmit"][1]["hooks"][0];
-    old_command["command"] = json!(env!("CARGO_BIN_EXE_keeptabs"));
-    old_command["args"] = json!([
-        "capture",
-        "--managed-hook",
-        "claude",
-        "--project-dir",
-        "${CLAUDE_PROJECT_DIR}"
-    ]);
-    old_command.as_object_mut().unwrap().remove("statusMessage");
-    old_command.as_object_mut().unwrap().remove("async");
-    write_json(&config, &legacy);
     assert_ok(run("install"));
     assert_eq!(fs::read(&config).unwrap(), bytes);
 
@@ -70,9 +53,7 @@ fn claude_updates_only_its_managed_command_and_captures_in_the_config_dir() {
     hook.env("HOME", home.path())
         .env("USERPROFILE", home.path())
         .env("CLAUDE_PROJECT_DIR", project.path())
-        .args(args)
-        .arg("--project-dir")
-        .arg(project.path());
+        .args(args);
     let payload = json!({
         "session_id": "claude-session",
         "hook_event_name": "UserPromptSubmit",
@@ -207,22 +188,6 @@ fn pi_uninstall_only_removes_the_unmodified_generated_extension() {
     let generated = fs::read_to_string(&extension).unwrap();
     assert!(generated.contains("spawn(\"keeptabs\", [\"capture\"],"));
     assert!(!generated.contains(env!("CARGO_BIN_EXE_keeptabs")));
-    let original = include_str!("../src/hooks/keeptabs-capture-v0.txt");
-    fs::write(&extension, original).unwrap();
-    assert_ok(run("install"));
-    assert_eq!(fs::read_to_string(&extension).unwrap(), generated);
-
-    let (marker, body) = original.split_once('\n').unwrap();
-    let executable = serde_json::to_string(env!("CARGO_BIN_EXE_keeptabs")).unwrap();
-    let legacy = format!(
-        "{marker}\nconst executable = {executable};\n{}",
-        body.replace(
-            "spawn(\"keeptabs\", [\"capture\"],",
-            "spawn(executable, [\"capture\", \"--managed-hook\", \"pi\"],",
-        )
-    );
-    fs::write(&extension, legacy).unwrap();
-    assert_ok(run("install"));
     assert_ok(run("install"));
     assert_eq!(fs::read_to_string(&extension).unwrap(), generated);
     let sibling = extension.with_file_name("unrelated.ts");

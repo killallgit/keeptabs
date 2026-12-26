@@ -133,18 +133,13 @@ fn summarize_loads_the_selected_capture_and_requires_an_on_disk_prompt() {
 }
 
 #[test]
-fn capture_uses_one_home_directory_regardless_of_cwd_or_old_overrides() {
+fn capture_uses_one_home_directory_regardless_of_cwd() {
     let project = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let xdg = home.path().join("xdg");
-    let override_dir = home.path().join("override");
     for (cwd, text) in [(project.path(), "first"), (other.path(), "second")] {
         let mut command = cli(home.path());
-        command
-            .current_dir(cwd)
-            .env("KEEPTABS_CONFIG_DIR", &override_dir)
-            .env("XDG_CONFIG_HOME", &xdg);
+        command.current_dir(cwd);
         let input = json!({"session_id": "shared", "prompt": text, "host": "pi", "event": "input"});
         let output = capture_with(command, &input.to_string());
         assert!(output.status.success(), "{output:?}");
@@ -154,8 +149,6 @@ fn capture_uses_one_home_directory_regardless_of_cwd_or_old_overrides() {
         serde_json::from_slice::<Value>(&shared).unwrap()["prompt"],
         "first"
     );
-    assert!(!override_dir.exists());
-    assert!(!xdg.exists());
     assert!(!project.path().join(".tabs").exists());
     assert!(!other.path().join(".tabs").exists());
 }
@@ -165,9 +158,7 @@ fn cli(dir: &Path) -> Command {
     command
         .current_dir(dir)
         .env("HOME", dir)
-        .env("USERPROFILE", dir)
-        .env_remove("KEEPTABS_CONFIG_DIR")
-        .env_remove("XDG_CONFIG_HOME");
+        .env("USERPROFILE", dir);
     command
 }
 
