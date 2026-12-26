@@ -96,10 +96,54 @@ fn capture_rejects_invalid_input_without_recording_or_echoing_it() {
     }
 }
 
+#[test]
+fn summarize_loads_the_selected_capture_and_requires_an_on_disk_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let payload = json!({
+        "session_id": "recorded-session",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Private prompt"
+    });
+    assert!(capture(dir.path(), &payload.to_string()).status.success());
+    let log_path = dir.path().join(".tabs/stdout.log");
+    fs::write(&log_path, "existing log\n").unwrap();
+
+    let run = |session_id: &str| {
+        Command::new(env!("CARGO_BIN_EXE_keeptabs"))
+            .args(["summarize", session_id])
+            .current_dir(dir.path())
+            .env("OPENROUTER_API_KEY", "")
+            .output()
+            .unwrap()
+    };
+    let assert_error = |output: Output, expected: &str| {
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!stderr.contains("Private prompt"));
+    };
+
+    assert_error(run("../escape"), "expected a valid session_id");
+    assert_error(run("missing"), ".tabs/captures/missing.jsonl");
+    assert_error(run("recorded-session"), "config/prompts/summarize.txt");
+    let prompts = dir.path().join("config/prompts");
+    fs::create_dir_all(&prompts).unwrap();
+    fs::write(prompts.join("summarize.txt"), " \n").unwrap();
+    assert_error(run("recorded-session"), "summarize.txt is empty");
+    fs::write(prompts.join("summarize.txt"), "Summarize in one sentence").unwrap();
+    assert_error(
+        run("recorded-session"),
+        "OPENROUTER_API_KEY is missing or invalid",
+    );
+    assert_eq!(fs::read_to_string(log_path).unwrap(), "existing log\n");
+}
+
 fn capture(dir: &Path, input: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_keeptabs"))
         .arg("capture")
         .current_dir(dir)
+        .env_remove("CLAUDE_PROJECT_DIR")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
