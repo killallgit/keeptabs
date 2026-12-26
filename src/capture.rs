@@ -1,13 +1,13 @@
+use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::{env, fs};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::ValueEnum;
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
-const CAPTURES_DIR: &str = ".tabs/captures";
+const CAPTURES_DIR: &str = "captures";
 
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Host {
@@ -15,7 +15,7 @@ pub enum Host {
     Pi,
 }
 
-pub fn path_for_session(session_id: &str) -> Result<PathBuf> {
+pub fn path_for_session(config_dir: &Path, session_id: &str) -> Result<PathBuf> {
     ensure!(
         !session_id.is_empty()
             && session_id.len() <= 128
@@ -24,14 +24,12 @@ pub fn path_for_session(session_id: &str) -> Result<PathBuf> {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
         "expected a valid session_id"
     );
-    Ok(Path::new(CAPTURES_DIR).join(format!("{session_id}.jsonl")))
+    Ok(config_dir
+        .join(CAPTURES_DIR)
+        .join(format!("{session_id}.jsonl")))
 }
 
-pub fn capture(
-    input: impl Read,
-    legacy_host: Option<Host>,
-    legacy_dir: Option<&Path>,
-) -> Result<()> {
+pub fn capture(input: impl Read, legacy_host: Option<Host>, config_dir: &Path) -> Result<()> {
     let payload: Value = serde_json::from_reader(input)
         .map_err(|_| anyhow!("expected a hook JSON payload on stdin"))?;
     let host = legacy_host.unwrap_or_else(|| {
@@ -55,18 +53,7 @@ pub fn capture(
     let session_id = payload["session_id"]
         .as_str()
         .context("expected a valid session_id")?;
-    // Claude exports its session's original project directory even if its cwd moves.
-    let claude_project = if matches!(host, Host::Claude) {
-        env::var_os("CLAUDE_PROJECT_DIR")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-    } else {
-        None
-    };
-    let project_dir = legacy_dir
-        .or(claude_project.as_deref())
-        .unwrap_or_else(|| Path::new("."));
-    let path = project_dir.join(path_for_session(session_id)?);
+    let path = path_for_session(config_dir, session_id)?;
     if path
         .try_exists()
         .context("could not check for existing capture")?
@@ -74,8 +61,8 @@ pub fn capture(
         return Ok(());
     }
 
-    let dir = project_dir.join(CAPTURES_DIR);
-    fs::create_dir_all(&dir).context("could not create .tabs/captures")?;
+    let dir = config_dir.join(CAPTURES_DIR);
+    fs::create_dir_all(&dir).context("could not create the capture directory")?;
     let mut line = serde_json::to_vec(&payload).context("could not encode hook payload")?;
     line.push(b'\n');
     let mut file = NamedTempFile::new_in(dir).context("could not create temporary capture")?;

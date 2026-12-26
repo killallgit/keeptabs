@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
@@ -6,19 +7,19 @@ use time::macros::format_description;
 use tracing::{Level, Subscriber};
 use tracing_subscriber::fmt::time::UtcTime;
 
-const LOG_PATH: &str = ".tabs/stdout.log";
+const LOG_FILE: &str = "stdout.log";
 
-pub fn subscriber() -> Result<impl Subscriber + Send + Sync> {
-    fs::create_dir_all(".tabs").context("could not create .tabs")?;
+pub fn subscriber(config_dir: &Path) -> Result<impl Subscriber + Send + Sync> {
+    fs::create_dir_all(config_dir).context("could not create the Keeptabs directory")?;
     // Replace the file so `tail -F` can detect a new run even if the log size is unchanged.
-    let file = tempfile::NamedTempFile::new_in(".tabs")
-        .context("could not create a new log in .tabs")?
-        .persist(LOG_PATH)
-        .context("could not replace .tabs/stdout.log")?;
+    let file = tempfile::NamedTempFile::new_in(config_dir)
+        .context("could not create a new log in the Keeptabs directory")?
+        .persist(config_dir.join(LOG_FILE))
+        .context("could not replace stdout.log")?;
     Ok(file_subscriber(file))
 }
 
-pub fn append_subscriber() -> Result<impl Subscriber + Send + Sync> {
+pub fn append_subscriber(config_dir: &Path) -> Result<impl Subscriber + Send + Sync> {
     let mut options = fs::OpenOptions::new();
     options.create(true).append(true);
     #[cfg(unix)]
@@ -27,8 +28,8 @@ pub fn append_subscriber() -> Result<impl Subscriber + Send + Sync> {
         options.mode(0o600);
     }
     let file = options
-        .open(LOG_PATH)
-        .context("could not open .tabs/stdout.log")?;
+        .open(config_dir.join(LOG_FILE))
+        .context("could not open stdout.log")?;
     Ok(file_subscriber(file))
 }
 

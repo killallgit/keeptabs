@@ -5,10 +5,13 @@ tasks:
     desc: Run keeptabs from your current directory (defaults to run)
     dir: '{{.USER_WORKING_DIR}}'
     cmds:
-      - >-
-        cargo run --manifest-path {{printf "%s/Cargo.toml" .TASKFILE_DIR | shellQuote}}
-        --target-dir {{printf "%s/target" .TASKFILE_DIR | shellQuote}}
-        -- {{range .CLI_ARGS_LIST}}{{. | shellQuote}} {{else}}run{{end}}
+      - |
+        if [ -z "${KEEPTABS_CONFIG_DIR:-}" ]; then
+          export KEEPTABS_CONFIG_DIR={{printf "%s/.tabs" .TASKFILE_DIR | shellQuote}}
+        fi
+        cargo run --manifest-path {{printf "%s/Cargo.toml" .TASKFILE_DIR | shellQuote}} \
+          --target-dir {{printf "%s/target" .TASKFILE_DIR | shellQuote}} \
+          -- {{range .CLI_ARGS_LIST}}{{. | shellQuote}} {{else}}run{{end}}
 
   check:
     desc: Check formatting and compilation, then lint with Clippy
@@ -47,8 +50,14 @@ tasks:
         ln -sfn "$PWD/target/release/keeptabs" "$link"
 
   logs:
-    desc: Follow .tabs/stdout.log
+    desc: Follow the development Keeptabs log
+    dir: '{{.USER_WORKING_DIR}}'
     cmds:
-      - mkdir -p .tabs
-      - ': >> .tabs/stdout.log'
-      - tail -F .tabs/stdout.log
+      - |
+        umask 077
+        if [ -z "${KEEPTABS_CONFIG_DIR:-}" ]; then
+          KEEPTABS_CONFIG_DIR={{printf "%s/.tabs" .TASKFILE_DIR | shellQuote}}
+        fi
+        mkdir -p -- "$KEEPTABS_CONFIG_DIR"
+        : >> "$KEEPTABS_CONFIG_DIR/stdout.log"
+        tail -F -- "$KEEPTABS_CONFIG_DIR/stdout.log"

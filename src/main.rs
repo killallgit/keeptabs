@@ -1,13 +1,14 @@
 mod capture;
+mod config;
 mod hooks;
 mod logging;
 mod run;
 mod summarize;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
 /// Keep tabs on your work.
@@ -26,6 +27,7 @@ enum Command {
     Capture {
         #[arg(long, value_enum, hide = true)]
         managed_hook: Option<capture::Host>,
+        // Accepted for older installed hooks; never used to choose the capture directory.
         #[arg(long, hide = true)]
         project_dir: Option<PathBuf>,
     },
@@ -51,33 +53,24 @@ fn main() -> ExitCode {
 fn execute() -> Result<()> {
     match Cli::parse().command {
         Command::Run => {
+            let config_dir = config::dir()?;
             load_dotenv()?;
-            let subscriber = logging::subscriber()?;
+            let subscriber = logging::subscriber(&config_dir)?;
             tracing::subscriber::with_default(subscriber, run::run);
             Ok(())
         }
-        Command::Capture {
-            managed_hook,
-            project_dir,
-        } => {
-            ensure!(
-                project_dir.as_deref().is_none_or(Path::is_absolute),
-                "hook project directory must be absolute"
-            );
-            capture::capture(
-                std::io::stdin().lock(),
-                managed_hook,
-                project_dir.as_deref(),
-            )
+        Command::Capture { managed_hook, .. } => {
+            capture::capture(std::io::stdin().lock(), managed_hook, &config::dir()?)
         }
         Command::Hooks { action } => hooks::run(action),
         Command::Summarize { session_id } => {
+            let config_dir = config::dir()?;
             load_dotenv()?;
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .context("could not start the summary runtime")?
-                .block_on(summarize::run(&session_id))
+                .block_on(summarize::run(&config_dir, &session_id))
         }
     }
 }

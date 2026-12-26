@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use keeptabs::llm::openrouter::OpenRouter;
@@ -8,8 +9,8 @@ use crate::{capture, logging};
 
 const PROMPT_PATH: &str = "config/prompts/summarize.txt";
 
-pub async fn run(session_id: &str) -> Result<()> {
-    let path = capture::path_for_session(session_id)?;
+pub async fn run(config_dir: &Path, session_id: &str) -> Result<()> {
+    let path = capture::path_for_session(config_dir, session_id)?;
     let record = fs::read(&path).with_context(|| format!("could not read {}", path.display()))?;
     let payload: Value = serde_json::from_slice(&record)
         .map_err(|_| anyhow!("capture is not a valid JSON record"))?;
@@ -25,7 +26,7 @@ pub async fn run(session_id: &str) -> Result<()> {
     let summary = OpenRouter::from_env()?
         .summarize(instructions, text)
         .await?;
-    let subscriber = logging::append_subscriber()?;
+    let subscriber = logging::append_subscriber(config_dir)?;
     tracing::subscriber::with_default(subscriber, || {
         // Quote newlines and control characters so the summary stays one log entry.
         tracing::info!(%session_id, summary = ?summary.trim(), "Summary");

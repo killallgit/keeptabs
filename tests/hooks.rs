@@ -6,7 +6,7 @@ use std::process::{Command, Output, Stdio};
 use serde_json::{Value, json};
 
 #[test]
-fn claude_updates_only_its_managed_command_and_captures_in_the_project() {
+fn claude_updates_only_its_managed_command_and_captures_in_the_config_dir() {
     let project = tempfile::tempdir().unwrap();
     let config = project.path().join(".claude/settings.local.json");
     fs::create_dir(config.parent().unwrap()).unwrap();
@@ -65,10 +65,13 @@ fn claude_updates_only_its_managed_command_and_captures_in_the_project() {
         .iter()
         .map(|arg| arg.as_str().unwrap());
     let elsewhere = tempfile::tempdir().unwrap();
+    let config_dir = tempfile::tempdir().unwrap();
     let mut hook = cli(elsewhere.path());
-    hook.current_dir(elsewhere.path())
+    hook.env("KEEPTABS_CONFIG_DIR", config_dir.path())
         .env("CLAUDE_PROJECT_DIR", project.path())
-        .args(args);
+        .args(args)
+        .arg("--project-dir")
+        .arg(project.path());
     let payload = json!({
         "session_id": "claude-session",
         "hook_event_name": "UserPromptSubmit",
@@ -76,8 +79,9 @@ fn claude_updates_only_its_managed_command_and_captures_in_the_project() {
         "cwd": elsewhere.path(),
     });
     assert_ok(with_stdin(hook, &payload));
-    let record = project.path().join(".tabs/captures/claude-session.jsonl");
+    let record = config_dir.path().join("captures/claude-session.jsonl");
     assert_eq!(read_json(&record), payload);
+    assert!(!project.path().join(".tabs").exists());
     assert!(!elsewhere.path().join(".tabs").exists());
 
     let sibling = json!({"type": "command", "command": "another-prompt-hook"});
@@ -301,6 +305,7 @@ fn cli(dir: &Path) -> Command {
     let mut command = Command::new(binary);
     command
         .current_dir(dir)
+        .env("KEEPTABS_CONFIG_DIR", dir.join(".tabs"))
         .env("PATH", binary.parent().unwrap());
     command
 }

@@ -22,12 +22,16 @@ Export a custom config directory in the shell running the installer. Pi project 
 
 Uninstall removes only the hook for the selected host and scope. It leaves hand-written hooks and existing captures alone, and will not remove a modified Pi extension. If you previously added a Keeptabs hook by hand, remove that old entry yourself to avoid running both.
 
-`keeptabs capture` saves the first prompt it sees for each session in `.tabs/captures/<session-id>.jsonl` in that project, even when the hook is installed globally. Claude captures keep the full `UserPromptSubmit` payload; Pi captures include prompt text and session metadata. Enable the hook before starting the session to capture its first prompt. Capture runs in the background. If Claude delivers two hook invocations out of order, the first one to save wins; Pi queues capture attempts in input order.
+`keeptabs capture` saves the first prompt it sees for each session in `captures/<session-id>.jsonl` under the shared Keeptabs directory, regardless of the project or where the hook was installed. Claude captures keep the full `UserPromptSubmit` payload; Pi captures include prompt text and session metadata. Enable the hook before starting the session to capture its first prompt. Capture runs in the background. If Claude delivers two hook invocations out of order, the first one to save wins; Pi queues capture attempts in input order.
 
-Captures contain prompt text and hook metadata. They stay local; `capture` does not call OpenRouter. Keep `.tabs/` out of version control.
+### Storage location
+
+Keeptabs uses `KEEPTABS_CONFIG_DIR` if set, otherwise `$XDG_CONFIG_HOME/.tabs`, or `~/.config/.tabs` if `XDG_CONFIG_HOME` is unset or not absolute. Set the override in the environment that launches your host. Use an absolute path for hooks so it doesn't change with the host's working directory. `task dev` and `task logs` default to `.tabs/` in the Keeptabs checkout.
+
+Captures contain prompt text and hook metadata. They stay local; `capture` does not call OpenRouter. Keep `.tabs/` out of version control. Existing project-local captures are left in place; copy any you want to keep using into the shared `captures/` directory without overwriting existing files.
 
 ## Summarize a captured prompt
 
-Run `keeptabs summarize <session-id>` from the project directory. It reads the instructions from `config/prompts/summarize.txt` on each run and sends those instructions and the selected capture’s `prompt` field to OpenRouter, not the rest of the hook payload. If you use the CLI in another project, copy the prompt file there first.
+Run `keeptabs summarize <session-id>` from the directory containing `config/prompts/summarize.txt` (for example, the Keeptabs checkout). It finds the capture in the shared Keeptabs directory, then sends the local instructions and the selected capture’s `prompt` field to OpenRouter, not the rest of the hook payload.
 
-Set `OPENROUTER_API_KEY` in `.env` or the environment. The default model is `openai/gpt-4.1-mini`; set `TABS_OPENROUTER__SUMMARY_MODEL` to override it. The command appends the summary to `.tabs/stdout.log` without printing it to the terminal.
+Set `OPENROUTER_API_KEY` in `.env` or the environment. The default model is `openai/gpt-4.1-mini`; set `TABS_OPENROUTER__SUMMARY_MODEL` to override it. The command appends the summary to `stdout.log` in the shared Keeptabs directory without printing it to the terminal.
