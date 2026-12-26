@@ -1,3 +1,15 @@
-/target/
-/.env
-/.tabs/
+# Rust build, debug, and coverage artifacts
+target/
+*.rs.bk
+*.pdb
+*.profraw
+*.profdata
+
+# Local credentials and captures
+.env
+.env.*
+!.env.example
+.tabs/
+
+# OS metadata
+.DS_Store

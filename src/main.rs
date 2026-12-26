@@ -1,3 +1,4 @@
+mod capture;
 mod logging;
 mod run;
 
@@ -18,6 +19,8 @@ struct Cli {
 enum Command {
     /// Print and log a run marker.
     Run,
+    /// Capture the first Claude Code UserPromptSubmit payload per session from stdin.
+    Capture,
 }
 
 fn main() -> ExitCode {
@@ -31,13 +34,15 @@ fn main() -> ExitCode {
 }
 
 fn execute() -> Result<()> {
-    load_dotenv()?;
-    let cli = Cli::parse();
-    let subscriber = logging::subscriber()?;
-    tracing::subscriber::with_default(subscriber, || match cli.command {
-        Command::Run => run::run(),
-    });
-    Ok(())
+    match Cli::parse().command {
+        Command::Run => {
+            load_dotenv()?;
+            let subscriber = logging::subscriber()?;
+            tracing::subscriber::with_default(subscriber, run::run);
+            Ok(())
+        }
+        Command::Capture => capture::capture(std::io::stdin().lock()),
+    }
 }
 
 fn load_dotenv() -> Result<()> {

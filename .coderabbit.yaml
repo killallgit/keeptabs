@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+  tools:
+    clippy:
+      enabled: true
+  path_instructions:
+    - path: "src/**/*.rs"
+      instructions: |
+        Prioritize correctness and user-visible regressions over style already
+        covered by rustfmt and Clippy. Check CLI exit codes and stdout/stderr
+        contracts, especially for hooks. Flag paths derived from untrusted input,
+        concurrent writes that could overwrite a capture, and errors or logs
+        that could expose prompt text, hook payloads, or credentials.
+    - path: "tests/**/*.rs"
+      instructions: |
+        Check that CLI behavior is tested through stdin, exit status, output,
+        and filesystem effects where relevant. Keep tests deterministic and
+        independent of real credentials and network services.
