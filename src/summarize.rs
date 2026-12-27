@@ -26,10 +26,5 @@ pub async fn run(config_dir: &Path, session_id: &str) -> Result<()> {
     let summary = OpenRouter::from_env()?
         .summarize(instructions, text)
         .await?;
-    let subscriber = logging::append_subscriber(config_dir)?;
-    tracing::subscriber::with_default(subscriber, || {
-        // Quote newlines and control characters so the summary stays one log entry.
-        tracing::info!(%session_id, summary = ?summary.trim(), "Summary");
-    });
-    Ok(())
+    logging::append_summary(config_dir, session_id, &summary)
 }
