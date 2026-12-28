@@ -1,6 +1,9 @@
 mod capture;
+mod config;
+mod hooks;
 mod logging;
 mod run;
+mod summarize;
 
 use std::process::ExitCode;
 
@@ -19,8 +22,15 @@ struct Cli {
 enum Command {
     /// Print and log a run marker.
     Run,
-    /// Capture the first Claude Code UserPromptSubmit payload per session from stdin.
+    /// Capture the first prompt hook payload per session from stdin.
     Capture,
+    /// Manage Keeptabs capture hooks for Claude Code or Pi.
+    Hooks {
+        #[command(subcommand)]
+        action: hooks::Action,
+    },
+    /// Summarize a captured first prompt with OpenRouter and append it to the log.
+    Summarize { session_id: String },
 }
 
 fn main() -> ExitCode {
@@ -36,12 +46,23 @@ fn main() -> ExitCode {
 fn execute() -> Result<()> {
     match Cli::parse().command {
         Command::Run => {
+            let config_dir = config::dir()?;
             load_dotenv()?;
-            let subscriber = logging::subscriber()?;
+            let subscriber = logging::subscriber(&config_dir)?;
             tracing::subscriber::with_default(subscriber, run::run);
             Ok(())
         }
-        Command::Capture => capture::capture(std::io::stdin().lock()),
+        Command::Capture => capture::capture(std::io::stdin().lock(), &config::dir()?),
+        Command::Hooks { action } => hooks::run(action),
+        Command::Summarize { session_id } => {
+            let config_dir = config::dir()?;
+            load_dotenv()?;
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .context("could not start the summary runtime")?
+                .block_on(summarize::run(&config_dir, &session_id))
+        }
     }
 }
 

@@ -2,9 +2,13 @@ version: '3'
 
 tasks:
   dev:
-    desc: Run keeptabs in development mode
+    desc: Run keeptabs from your current directory (defaults to run)
+    dir: '{{.USER_WORKING_DIR}}'
     cmds:
-      - cargo run --target-dir target -- run
+      - >-
+        cargo run --manifest-path {{printf "%s/Cargo.toml" .TASKFILE_DIR | shellQuote}}
+        --target-dir {{printf "%s/target" .TASKFILE_DIR | shellQuote}}
+        -- {{range .CLI_ARGS_LIST}}{{. | shellQuote}} {{else}}run{{end}}
 
   check:
     desc: Check formatting and compilation, then lint with Clippy
@@ -43,8 +47,11 @@ tasks:
         ln -sfn "$PWD/target/release/keeptabs" "$link"
 
   logs:
-    desc: Follow .tabs/stdout.log
+    desc: Follow ~/.config/keeptabs/stdout.log
     cmds:
-      - mkdir -p .tabs
-      - ': >> .tabs/stdout.log'
-      - tail -F .tabs/stdout.log
+      - |
+        umask 077
+        log_dir="${HOME:?HOME is not set}/.config/keeptabs"
+        mkdir -p -- "$log_dir"
+        : >> "$log_dir/stdout.log"
+        tail -F -- "$log_dir/stdout.log"

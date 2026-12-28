@@ -11,5 +11,9 @@ target/
 !.env.example
 .tabs/
 
+# Machine-local capture hooks
+/.claude/settings.local.json
+/.pi/extensions/keeptabs-capture.ts
+
 # OS metadata
 .DS_Store

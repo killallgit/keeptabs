@@ -8,13 +8,9 @@ use serde_json::{Value, json};
 #[test]
 fn run_prints_and_replaces_the_previous_log() {
     let dir = tempfile::tempdir().unwrap();
-    let log_path = dir.path().join(".tabs/stdout.log");
+    let log_path = dir.path().join(".config/keeptabs/stdout.log");
     for _ in 0..2 {
-        let output = Command::new(env!("CARGO_BIN_EXE_keeptabs"))
-            .arg("run")
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
+        let output = cli(dir.path()).arg("run").output().unwrap();
         assert!(output.status.success(), "{:?}", output);
         assert_eq!(output.stdout, b"[+] RUN\n");
         assert!(output.stderr.is_empty());
@@ -30,18 +26,14 @@ fn run_rejects_invalid_dotenv_without_echoing_its_contents() {
     let invalid_line = "TEST_SECRET without an equals sign";
     fs::write(dir.path().join(".env"), invalid_line).unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_keeptabs"))
-        .arg("run")
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    let output = cli(dir.path()).arg("run").output().unwrap();
 
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains(".env has an invalid line"));
     assert!(!stderr.contains("TEST_SECRET"));
-    assert!(!dir.path().join(".tabs").exists());
+    assert!(!dir.path().join(".config/keeptabs").exists());
 }
 
 #[test]
@@ -69,14 +61,14 @@ fn capture_keeps_only_the_first_full_payload_per_session() {
         let session_id = payload["session_id"].as_str().unwrap();
         let record = fs::read_to_string(
             dir.path()
-                .join(format!(".tabs/captures/{session_id}.jsonl")),
+                .join(format!(".config/keeptabs/captures/{session_id}.jsonl")),
         )
         .unwrap();
         assert!(record.ends_with('\n'));
         assert_eq!(record.lines().count(), 1);
         assert_eq!(serde_json::from_str::<Value>(&record).unwrap(), payload);
     }
-    assert!(!dir.path().join(".tabs/stdout.log").exists());
+    assert!(!dir.path().join(".config/keeptabs/stdout.log").exists());
 }
 
 #[test]
@@ -92,14 +84,91 @@ fn capture_rejects_invalid_input_without_recording_or_echoing_it() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
         assert!(!String::from_utf8_lossy(&output.stderr).contains("PRIVATE_PROMPT"));
-        assert!(!dir.path().join(".tabs").exists());
+        assert!(!dir.path().join(".config/keeptabs").exists());
     }
 }
 
-fn capture(dir: &Path, input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_keeptabs"))
-        .arg("capture")
+#[test]
+fn summarize_loads_the_selected_capture_and_requires_an_on_disk_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let payload = json!({
+        "session_id": "recorded-session",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Private prompt"
+    });
+    assert!(capture(dir.path(), &payload.to_string()).status.success());
+    let log_path = dir.path().join(".config/keeptabs/stdout.log");
+    fs::write(&log_path, "existing log\n").unwrap();
+
+    let project = tempfile::tempdir().unwrap();
+    let run = |session_id: &str| {
+        cli(dir.path())
+            .args(["summarize", session_id])
+            .current_dir(project.path())
+            .env("OPENROUTER_API_KEY", "")
+            .output()
+            .unwrap()
+    };
+    let assert_error = |output: Output, expected: &str| {
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!stderr.contains("Private prompt"));
+    };
+
+    assert_error(run("../escape"), "expected a valid session_id");
+    assert_error(run("missing"), ".config/keeptabs/captures/missing.jsonl");
+    assert_error(run("recorded-session"), "config/prompts/summarize.txt");
+    let prompts = project.path().join("config/prompts");
+    fs::create_dir_all(&prompts).unwrap();
+    fs::write(prompts.join("summarize.txt"), " \n").unwrap();
+    assert_error(run("recorded-session"), "summarize.txt is empty");
+    fs::write(prompts.join("summarize.txt"), "Summarize in one sentence").unwrap();
+    assert_error(
+        run("recorded-session"),
+        "OPENROUTER_API_KEY is missing or invalid",
+    );
+    assert_eq!(fs::read_to_string(log_path).unwrap(), "existing log\n");
+}
+
+#[test]
+fn capture_uses_one_home_directory_regardless_of_cwd() {
+    let project = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    for (cwd, text) in [(project.path(), "first"), (other.path(), "second")] {
+        let mut command = cli(home.path());
+        command.current_dir(cwd);
+        let input = json!({"session_id": "shared", "prompt": text, "host": "pi", "event": "input"});
+        let output = capture_with(command, &input.to_string());
+        assert!(output.status.success(), "{output:?}");
+    }
+    let shared = fs::read(home.path().join(".config/keeptabs/captures/shared.jsonl")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&shared).unwrap()["prompt"],
+        "first"
+    );
+    assert!(!project.path().join(".tabs").exists());
+    assert!(!other.path().join(".tabs").exists());
+}
+
+fn cli(dir: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_keeptabs"));
+    command
         .current_dir(dir)
+        .env("HOME", dir)
+        .env("USERPROFILE", dir);
+    command
+}
+
+fn capture(dir: &Path, input: &str) -> Output {
+    capture_with(cli(dir), input)
+}
+
+fn capture_with(mut command: Command, input: &str) -> Output {
+    let mut child = command
+        .arg("capture")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

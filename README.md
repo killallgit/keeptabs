@@ -1,26 +1,15 @@
 # Keep Tabs on Me
 
-## Capture Claude Code’s first prompt
+Install with `cargo install --path .`. Make sure `keeptabs` is on Claude Code’s or Pi’s `PATH`.
 
-Build the CLI with `cargo install --path .` and make sure `keeptabs` is on Claude Code’s `PATH`. Merge this into the project’s `.claude/settings.local.json` (keep any existing hooks):
-
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "cd \"${CLAUDE_PROJECT_DIR}\" && keeptabs capture"
-          }
-        ]
-      }
-    ]
-  }
-}
+```sh
+keeptabs hooks install claude
+keeptabs hooks install pi
+keeptabs hooks uninstall pi
 ```
 
-`keeptabs capture` reads the hook JSON from stdin and saves the full payload as one line in `.tabs/captures/<session-id>.jsonl` relative to its working directory. It saves the first prompt it sees for each session ID and leaves the file unchanged on later prompts. Enable the hook before starting the session to capture its first prompt.
+Run from the project root or add `--global` for all projects. For Pi project hooks, trust the project and use `/reload` or restart Pi.
 
-Captures contain prompt text and hook metadata. They stay local; `capture` does not call OpenRouter. Keep `.tabs/` out of version control.
+Keeptabs saves the first captured prompt per session in `~/.config/keeptabs/captures/`. Capture is local; uninstall leaves existing captures alone.
+
+From this checkout, run `keeptabs summarize <session-id>` with `OPENROUTER_API_KEY` set in the environment or `.env`. It sends the prompt and `config/prompts/summarize.txt` to OpenRouter and appends the result to `~/.config/keeptabs/stdout.log`. Set `TABS_OPENROUTER__SUMMARY_MODEL` to change the default (`openai/gpt-4.1-mini`).
